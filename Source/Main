@@ -1,0 +1,105 @@
+// Dino Runner para PS3 (PSL1GHT + SDL)
+// Controles: X = saltar / empezar / reiniciar, Abajo o Cuadrado = agacharse
+#include <SDL2/SDL.h>
+#include <cstdlib>
+#include <ctime>
+#include <vector>
+#include <algorithm>
+
+static const int W = 640, H = 360, GROUND = 300;
+
+struct Obs { float x; int w, h, y; bool bird; };
+
+// Boton de PS3 en SDL: 6=abajo, 14=cruz, 15=cuadrado
+static bool btn(SDL_Joystick* j, int b) { return j && SDL_JoystickGetButton(j, b); }
+
+static void rect(SDL_Renderer* r, int x, int y, int w, int h, int c) {
+    SDL_SetRenderDrawColor(r, c, c, c, 255);
+    SDL_Rect q = { x, y, w, h };
+    SDL_RenderFillRect(r, &q);
+}
+
+// Digitos 3x5 para dibujar la puntuacion sin fuentes
+static const char* DIG[10] = {
+    "111101101101111","010110010010111","111001111100111","111001111001111","101101111001001",
+    "111100111001111","111100111101111","111001001001001","111101111101111","111101111001111"};
+static void number(SDL_Renderer* r, int n, int x, int y, int s) {
+    char buf[16]; SDL_snprintf(buf, sizeof buf, "%05d", n);
+    for (int i = 0; buf[i]; i++)
+        for (int k = 0; k < 15; k++)
+            if (DIG[buf[i]-'0'][k] == '1')
+                rect(r, x + i*4*s + (k%3)*s, y + (k/3)*s, s, s, 80);
+}
+
+int main(int, char**) {
+    SDL_Init(SDL_INIT_VIDEO | SDL_INIT_JOYSTICK);
+    SDL_Window* win = SDL_CreateWindow("Dino", 0, 0, 1280, 720, 0);
+    SDL_Renderer* ren = SDL_CreateRenderer(win, -1, 0);
+    SDL_RenderSetLogicalSize(ren, W, H);
+    SDL_Joystick* pad = SDL_NumJoysticks() > 0 ? SDL_JoystickOpen(0) : nullptr;
+    srand((unsigned)time(nullptr));
+
+    float y = GROUND, vy = 0, speed = 6, score = 0, spawnIn = 60;
+    bool ducking = false, dead = false, started = false, prevX = false, running = true;
+    int best = 0;
+    std::vector<Obs> obs;
+
+    while (running) {
+        SDL_Event e;
+        while (SDL_PollEvent(&e)) if (e.type == SDL_QUIT) running = false;
+        SDL_JoystickUpdate();
+
+        bool x = btn(pad, 14), down = btn(pad, 6) || btn(pad, 15);
+        bool pressX = x && !prevX; prevX = x;
+        bool onGround = y >= GROUND;
+
+        if (!started || dead) {
+            if (pressX) {
+                started = true; dead = false; obs.clear();
+                y = GROUND; vy = 0; speed = 6; score = 0; spawnIn = 60;
+            }
+        } else {
+            ducking = down && onGround;
+            if (pressX && onGround) vy = -13.5f;
+            if (down && !onGround) vy += 1.2f;      // caida rapida
+            vy += 0.65f; y += vy;
+            if (y > GROUND) { y = GROUND; vy = 0; }
+
+            if (--spawnIn <= 0) {
+                Obs o; o.x = W + 20; o.bird = (score > 300 && rand() % 3 == 0);
+                if (o.bird) { o.w = 34; o.h = 22; o.y = GROUND - (rand()%2 ? 20 : 55); }
+                else { o.w = 16 + rand()%3*8; o.h = 30 + rand()%25; o.y = GROUND - o.h; }
+                obs.push_back(o);
+                spawnIn = 45 + rand() % 50 + (int)(60 / speed * 4);
+            }
+            for (auto& o : obs) o.x -= speed;
+            obs.erase(std::remove_if(obs.begin(), obs.end(),
+                [](const Obs& o){ return o.x + o.w < 0; }), obs.end());
+
+            int dw = 30, dh = ducking ? 22 : 44, dx = 50, dy = (int)y - dh;
+            for (auto& o : obs) {
+                if (dx+4 < o.x+o.w && dx+dw-4 > o.x && dy+4 < o.y+o.h && dy+dh > o.y+2) {
+                    dead = true; best = std::max(best, (int)score);
+                }
+            }
+            score += speed * 0.1f;
+            speed += 0.0015f;
+        }
+
+        // Dibujo
+        SDL_SetRenderDrawColor(ren, 247, 247, 247, 255);
+        SDL_RenderClear(ren);
+        rect(ren, 0, GROUND, W, 2, 80);
+        int dh = ducking ? 22 : 44;
+        rect(ren, 50, (int)y - dh, 30, dh, dead ? 160 : 80);
+        rect(ren, 70, (int)y - dh + 6, 4, 4, 247);          // ojo
+        for (auto& o : obs) rect(ren, (int)o.x, o.y, o.w, o.h, 80);
+        number(ren, (int)score, W - 90, 12, 3);
+        if (best) number(ren, best, W - 90, 40, 2);
+        if (!started || dead) rect(ren, W/2 - 20, 130, 40, 6, 80); // "pulsa X"
+        SDL_RenderPresent(ren);
+        SDL_Delay(16);
+    }
+    SDL_Quit();
+    return 0;
+}
