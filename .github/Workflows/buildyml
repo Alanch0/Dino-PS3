@@ -1,0 +1,26 @@
+name: Compilar Dino PS3
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: ps3dev/ps3dev:latest
+    env:
+      PS3DEV: /usr/local/ps3dev
+      PSL1GHT: /usr/local/ps3dev
+      PORTLIBS: /usr/local/ps3dev/portlibs/ppu
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compilar
+        run: make
+      - name: Guardar resultado
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dino-ps3
+          path: |
+            *.pkg
+            *.self
+            *.elf
